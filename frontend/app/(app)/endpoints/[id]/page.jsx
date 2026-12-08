@@ -9,7 +9,7 @@ import LatencyChart from '@/components/LatencyChart.jsx';
 import ProbeHistory from '@/components/ProbeHistory.jsx';
 import NextProbeCountdown from '@/components/NextProbeCountdown.jsx';
 import { useAuth } from '@/context/AuthContext.jsx';
-import { formatScore, parseScore } from '@/lib/score.js';
+import { formatScore, parseScore, p95FromProbes } from '@/lib/score.js';
 import { createSocket } from '@/lib/socket.js';
 
 const fade = {
@@ -126,6 +126,9 @@ export default function EndpointDetailPage() {
 
     const hasScore = parseScore(health?.score) != null;
     const score = parseScore(health?.score);
+    const p95Latency = Number.isFinite(Number(health?.p95_latency_ms))
+        ? Math.round(Number(health.p95_latency_ms))
+        : p95FromProbes(probes);
     const hasEarlyWarning = health?.incident_type === 'early_warning';
     const healthStatusColor = statusColor(
         score ?? 0,
@@ -205,7 +208,7 @@ export default function EndpointDetailPage() {
                 {/* P95 */}
                 <motion.div className="card stat-card stat-card-green app-panel-interactive" whileHover={{ y: -4 }}>
                     <p className="stat-label">p95 latency</p>
-                    <p className="stat-value">{health?.p95_latency_ms ?? '—'}<span className="stat-unit"> ms</span></p>
+                    <p className="stat-value">{p95Latency ?? '—'}<span className="stat-unit"> ms</span></p>
                 </motion.div>
 
                 {/* ERROR RATE */}

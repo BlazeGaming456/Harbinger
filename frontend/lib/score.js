@@ -21,3 +21,12 @@ export function statusLabel(score) {
   const s = statusClass(score);
   return { pending: 'Pending', healthy: 'Healthy', degraded: 'Degraded', down: 'Down' }[s];
 }
+
+export function p95FromProbes(probes) {
+  const values = (probes || [])
+    .map((probe) => Number(probe?.response_time_ms))
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .sort((a, b) => a - b);
+  if (!values.length) return null;
+  return Math.round(values[Math.max(0, Math.ceil(0.95 * values.length) - 1)]);
+}

@@ -33,7 +33,7 @@ export default function SignupPage () {
   }
 
   async function handleGoogleSignUp () {
-    await signIn('google', { callbackUrl: '/dashboard' })
+    await signIn('google', { callbackUrl: '/auth/google/callback' })
   }
 
   return (

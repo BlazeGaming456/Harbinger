@@ -9,16 +9,24 @@ export default function GoogleCallbackPage () {
   const router = useRouter()
 
   useEffect(() => {
+    async function waitForSession () {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const session = await getSession()
+        if (session?.user?.email) return session
+        await new Promise(resolve => setTimeout(resolve, 250))
+      }
+      return null
+    }
+
     async function completeGoogleAuth () {
       try {
-        const session = await getSession()
+        const session = await waitForSession()
         if (!session?.user?.email) {
           setStatus('Sign in failed. Redirecting…')
           setTimeout(() => router.push('/login'), 1500)
           return
         }
 
-        // Exchange the NextAuth session for Fastify JWT + cookie
         const { data } = await client.post('/auth/google/session', {
           email: session.user.email
         })

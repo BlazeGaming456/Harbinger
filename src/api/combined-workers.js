@@ -74,8 +74,8 @@ function percentile(values, p) {
 function aggregate(probes) {
   if (!probes.length) return { p95: 0, errors: 0, timeouts: 0 };
   const latencies = probes
-    .map((probe) => probe.response_time_ms)
-    .filter(Boolean);
+    .map((probe) => Number(probe.response_time_ms))
+    .filter((value) => Number.isFinite(value) && value >= 0);
   return {
     p95: percentile(latencies, 0.95),
     errors:

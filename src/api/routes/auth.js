@@ -52,6 +52,85 @@ function refreshCookieOptions() {
   };
 }
 
+async function findOrCreateGoogleUser(email) {
+  const existing = await pool.query(
+    "SELECT id, email FROM users WHERE email = $1",
+    [email],
+  );
+  if (existing.rows[0]) {
+    try {
+      await pool.query(
+        `UPDATE users SET auth_provider = COALESCE(auth_provider, 'google'), google_sub = COALESCE(google_sub, $2)
+         WHERE id = $1`,
+        [existing.rows[0].id, `google:${email}`],
+      );
+    } catch {
+      // Schema may not have Google columns yet; session can still be issued.
+    }
+    return existing.rows[0];
+  }
+
+  const unusableHash = crypto.randomBytes(60).toString("hex");
+  const inserts = [
+    [
+      `INSERT INTO users (email, password_hash, auth_provider, google_sub, alert_channel, alert_target)
+       VALUES ($1, $2, 'google', $3, 'email', $1) RETURNING id, email`,
+      [email, unusableHash, `google:${email}`],
+    ],
+    [
+      `INSERT INTO users (email, password_hash, alert_channel, alert_target)
+       VALUES ($1, $2, 'email', $1) RETURNING id, email`,
+      [email, unusableHash],
+    ],
+    [
+      `INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email`,
+      [email, unusableHash],
+    ],
+  ];
+
+  let lastError;
+  for (const [sql, params] of inserts) {
+    try {
+      const created = await pool.query(sql, params);
+      return created.rows[0];
+    } catch (error) {
+      lastError = error;
+      if (error.code === "23505") {
+        const raced = await pool.query(
+          "SELECT id, email FROM users WHERE email = $1",
+          [email],
+        );
+        if (raced.rows[0]) return raced.rows[0];
+      }
+    }
+  }
+  throw lastError;
+}
+
+function signAccessToken(userId) {
+  if (!process.env.JWT_SECRET) {
+    const error = new Error("JWT_SECRET is not configured.");
+    error.statusCode = 500;
+    throw error;
+  }
+  return jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: "15m" });
+}
+
+async function issueRefreshCookie(reply, userId) {
+  const refreshToken = crypto.randomBytes(64).toString("hex");
+  const refreshHash = crypto
+    .createHash("sha256")
+    .update(refreshToken)
+    .digest("hex");
+
+  await pool.query(
+    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, now() + INTERVAL '7 days')`,
+    [userId, refreshHash],
+  );
+
+  reply.setCookie("refreshToken", refreshToken, refreshCookieOptions());
+}
+
 export async function authRoutes(app) {
   app.post(
     "/auth/signup",
@@ -224,49 +303,15 @@ export async function authRoutes(app) {
       return reply.code(400).send({ error: "Email is required." });
     }
 
-    let user = await pool.query(`SELECT * FROM users WHERE email = $1`, [
-      email,
-    ]);
-
-    if (!user.rows[0]) {
-      const created = await pool.query(
-        `INSERT INTO users (email, password_hash, auth_provider, google_sub, alert_channel, alert_target)
-         VALUES ($1, NULL, 'google', $2, 'email', $1)
-         RETURNING id, email`,
-        [email, `google:${email}`],
-      );
-      user = created;
-    } else {
-      await pool.query(
-        `UPDATE users SET auth_provider = COALESCE(auth_provider, 'google'), google_sub = COALESCE(google_sub, $2)
-         WHERE id = $1`,
-        [user.rows[0].id, `google:${email}`],
-      );
-      user = await pool.query(`SELECT * FROM users WHERE id = $1`, [
-        user.rows[0].id,
-      ]);
+    try {
+      const currentUser = await findOrCreateGoogleUser(email);
+      const accessToken = signAccessToken(currentUser.id);
+      await issueRefreshCookie(reply, currentUser.id);
+      return { accessToken };
+    } catch (error) {
+      request.log.error({ err: error }, "Google session failed");
+      throw error;
     }
-
-    const currentUser = user.rows[0];
-    const accessToken = jwt.sign(
-      { userId: currentUser.id },
-      process.env.JWT_SECRET,
-      { expiresIn: "15m" },
-    );
-    const refreshToken = crypto.randomBytes(64).toString("hex");
-    const refreshHash = crypto
-      .createHash("sha256")
-      .update(refreshToken)
-      .digest("hex");
-
-    await pool.query(
-      `INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, now() + INTERVAL '7 days')`,
-      [currentUser.id, refreshHash],
-    );
-
-    reply.setCookie("refreshToken", refreshToken, refreshCookieOptions());
-
-    return { accessToken };
   });
 
   app.post("/auth/refresh", async (request, reply) => {

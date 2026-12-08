@@ -8,7 +8,7 @@ export const authOptions = {
       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
     }),
   ],
-  secret: process.env.NEXTAUTH_SECRET,
+  secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
   session: { strategy: "jwt" },
   pages: {
     signIn: "/login",
@@ -29,11 +29,13 @@ export const authOptions = {
       return session;
     },
     async redirect({ url, baseUrl }) {
-      // After Google sign-in, redirect to our bridge handler
-      if (url === baseUrl || url === baseUrl + "/")
-        return baseUrl + "/auth/google/callback";
-      if (url.startsWith(baseUrl)) return url;
-      return baseUrl + "/auth/google/callback";
+      const callback = `${baseUrl}/auth/google/callback`;
+      if (url.startsWith("/")) return callback;
+      try {
+        const target = new URL(url);
+        if (target.origin === baseUrl) return callback;
+      } catch {}
+      return callback;
     },
   },
 };

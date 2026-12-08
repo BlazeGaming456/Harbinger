@@ -172,7 +172,7 @@ export async function endpointRoutes(app) {
     { preHandler: requireAuth },
     async (req, reply) => {
       const result = await pool.query(
-        `SELECT pr .* FROM probe_results pr
+        `SELECT pr.* FROM probe_results pr
             JOIN endpoints e ON e.id = pr.endpoint_id
             WHERE pr.endpoint_id = $1 AND e.user_id = $2
             ORDER BY pr.probed_at DESC LIMIT 50`,

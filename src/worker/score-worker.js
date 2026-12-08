@@ -51,7 +51,9 @@ function aggregateWindow(probes) {
     };
   }
 
-  const latencies = probes.map((p) => p.response_time_ms).filter(Boolean);
+  const latencies = probes
+    .map((p) => Number(p.response_time_ms))
+    .filter((value) => Number.isFinite(value) && value >= 0);
 
   const p95 = percentile(latencies, 0.95);
 
@@ -135,7 +137,7 @@ const scoreWorker = new Worker(
       [
         endpointId,
         recentScore,
-        Math.round(recentAgg.p95_latency),
+        Math.round(Number(recentAgg.p95_latency) || 0),
         recentAgg.error_rate,
         recentAgg.timeout_rate,
       ],
@@ -145,7 +147,7 @@ const scoreWorker = new Worker(
       `health:${endpointId}`,
       JSON.stringify({
         score: recentScore,
-        p95_latency_ms: Math.round(recentAgg.p95_latency),
+        p95_latency_ms: Math.round(Number(recentAgg.p95_latency) || 0),
         error_rate: recentAgg.error_rate,
         timeout_rate: recentAgg.timeout_rate,
         trend,
@@ -162,7 +164,7 @@ const scoreWorker = new Worker(
         userId,
         endpointId,
         score: recentScore,
-        p95_latency_ms: recentAgg.p95_latency,
+        p95_latency_ms: Math.round(Number(recentAgg.p95_latency) || 0),
         error_rate: recentAgg.error_rate,
         timeout_rate: recentAgg.timeout_rate,
         trend,
